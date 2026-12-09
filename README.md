@@ -1,5 +1,9 @@
 # Duet Client for Omarchy
 
+[![Omarchy Marketplace – Verified snapshot](https://img.shields.io/badge/Omarchy%20Marketplace-Verified%20snapshot-238636)](https://plugins.omarchy.org/plugin.html?id=acidkill.duet)
+
+[Duet Client in the Omarchy Marketplace](https://plugins.omarchy.org/plugin.html?id=acidkill.duet) lists the verified plugin v0.2.0 snapshot [c2892e9](https://github.com/acidkill/omarchy-duet-client/commit/c2892e91339e85bec47006ed85b43024a88cad54). The badge does not attest to newer plugin commits or the separate engine.
+
 **Version 1.0.1** · Duet Client contributors · 2026-12-09 · HADS 1.0.0
 
 ## AI READING INSTRUCTION
