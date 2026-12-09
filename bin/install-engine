@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+fail() {
+    printf 'duet-engine: %s\n' "$*" >&2
+    exit 1
+}
+
+usage() {
+    printf 'Usage: install-engine [--binary PATH --sha256 SHA256]\n'
+    printf '       uninstall-engine\n'
+}
+
+mode=install
+case "$#" in
+    0) ;;
+    1)
+        case "$1" in
+            -h|--help) usage; exit ;;
+            --uninstall) mode=remove ;;
+            *) usage >&2; exit 2 ;;
+        esac
+        ;;
+    4)
+        if [[ $1 != --binary || $3 != --sha256 || ! $4 =~ ^[[:xdigit:]]{64}$ ]]; then
+            usage >&2
+            exit 2
+        fi
+        [[ -f $2 && -x $2 && -s $2 ]] || fail "Expected a nonempty executable file at $2."
+        ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+(( EUID != 0 )) || fail "Run as the desktop user."
+[[ ${HOME:-} == /* && $HOME != *[[:cntrl:]\"\\]* ]] ||
+    fail "HOME must be absolute and usable in the D-Bus service definition."
+
+config=${XDG_CONFIG_HOME:-}
+data=${XDG_DATA_HOME:-}
+state=${XDG_STATE_HOME:-}
+[[ $config == /* ]] || config=$HOME/.config
+[[ $data == /* ]] || data=$HOME/.local/share
+[[ $state == /* ]] || state=$HOME/.local/state
+[[ "$config$data$state" != *$'\n'* ]] || fail "XDG paths must not contain newlines."
+
+unit=duet-engine.service
+bus_service=io.github.acidkill.DuetLinux1.service
+targets=("$HOME/.local/bin/duet-engine" "$config/systemd/user/$unit" "$data/dbus-1/services/$bus_service")
+state=$state/duet-linux
+receipt=$state/engine-install.sha256
+hashes=(- - -)
+
+digest() {
+    local checksum
+    checksum=$(sha256sum < "$1")
+    printf '%s\n' "${checksum%% *}"
+}
+
+umask 077
+if [[ $mode == remove && ! -e $receipt && ! -L $receipt ]]; then
+    printf 'No engine files were installed by this script.\n'
+    exit
+fi
+mkdir -p -- "$state"
+[[ ! -L $state/engine-install.lock ]] || fail "Unexpected install lock at $state."
+exec 9>>"$state/engine-install.lock"
+flock -x 9
+
+if [[ -e $receipt || -L $receipt ]]; then
+    [[ -f $receipt && ! -L $receipt ]] || fail "Unexpected receipt at $receipt."
+    mapfile -t record < "$receipt"
+    [[ ${#record[@]} == 6 ]] || fail "Invalid receipt at $receipt."
+    for i in "${!targets[@]}"; do
+        [[ ${record[i]} == "${targets[i]}" ]] || fail "Use the same HOME and XDG paths as the installation."
+        hashes[i]=${record[i+3]}
+        [[ ${hashes[i]} == - || ${hashes[i]} =~ ^[0-9a-f]{64}$ ]] || fail "Invalid receipt at $receipt."
+    done
+fi
+
+if [[ $mode == remove ]]; then
+    remove=()
+    for i in "${!targets[@]}"; do
+        target=${targets[i]}
+        [[ ${hashes[i]} != - && ( -e $target || -L $target ) ]] || continue
+        [[ -f $target && ! -L $target && $(digest "$target") == "${hashes[i]}" ]] ||
+            fail "Installed file changed: $target. No files were removed."
+        remove+=("$target")
+    done
+    active=$(systemctl --user show "$unit" --property=ActiveState --value) ||
+        fail "Could not check the Duet user service."
+    [[ $active == inactive || $active == failed ]] ||
+        fail "The Duet user service is $active. Disconnect and stop it before uninstalling."
+    if (( ${#remove[@]} )); then
+        rm -- "${remove[@]}"
+    fi
+    systemctl --user daemon-reload
+    rm -f -- "$receipt"
+    printf 'Removed files owned by the engine installer.\n'
+    exit
+fi
+
+repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
+work=$(mktemp -d)
+pending=()
+receipt_draft=
+rollback=1
+cleanup() {
+    local i
+    for i in "${!pending[@]}"; do
+        # Only undo files linked by this invocation.
+        if (( rollback )) && [[ "${targets[i]}" -ef "${pending[i]}" ]]; then
+            rm -f -- "${targets[i]}"
+        fi
+        rm -f -- "${pending[i]}"
+    done
+    if [[ -n $receipt_draft ]]; then
+        rm -f -- "$receipt_draft"
+    fi
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if (( $# == 4 )); then
+    install -Dm755 -- "$2" "$work/bin/duet-engine"
+    [[ $(digest "$work/bin/duet-engine") == "${4,,}" ]] ||
+        fail "The prebuilt engine does not match the supplied SHA-256."
+else
+    cargo install --locked --path "$repo/engine" --root "$work" --no-track --bin duet-engine
+fi
+
+version=$(timeout 5s "$work/bin/duet-engine" --version) ||
+    fail "Could not read the engine version."
+[[ $version =~ ^duet-engine\ [^[:space:]]+\ \(quick-actions-v1\)$ ]] ||
+    fail "The engine does not support quick-actions-v1."
+
+template=$(<"$repo/engine/$bus_service.in")
+printf '%s\n' "${template//@DUET_ENGINE@/"${targets[0]}"}" > "$work/$bus_service"
+sources=("$work/bin/duet-engine" "$repo/engine/$unit" "$work/$bus_service")
+modes=(755 644 644)
+
+for i in "${!targets[@]}"; do
+    target=${targets[i]}
+    if [[ -e $target || -L $target ]]; then
+        [[ -f $target && ! -L $target ]] && cmp -s -- "${sources[i]}" "$target" ||
+            fail "Existing file differs: $target. No files were replaced."
+        [[ $i != 0 || -x $target ]] || fail "Existing engine is not executable: $target."
+        [[ ${hashes[i]} == - || $(digest "$target") == "${hashes[i]}" ]] ||
+            fail "Installed file changed: $target. No files were replaced."
+        continue
+    fi
+    directory=${target%/*}
+    mkdir -p -- "$directory"
+    pending[i]=$(mktemp -- "$directory/.duet-engine.XXXXXX")
+    install -m "${modes[i]}" -- "${sources[i]}" "${pending[i]}"
+    hashes[i]=$(digest "${pending[i]}")
+done
+
+if (( ${#pending[@]} )); then
+    receipt_draft=$(mktemp -- "$state/.engine-install.XXXXXX")
+    printf '%s\n' "${targets[@]}" "${hashes[@]}" > "$receipt_draft"
+    for i in "${!pending[@]}"; do
+        ln -T -- "${pending[i]}" "${targets[i]}"
+    done
+    mv -T -- "$receipt_draft" "$receipt"
+fi
+rollback=0
+systemctl --user daemon-reload
+printf 'Duet engine files are installed for the current user.\n'

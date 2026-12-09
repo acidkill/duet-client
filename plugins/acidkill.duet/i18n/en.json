@@ -1,0 +1,21 @@
+{
+  "title": "Duet Client",
+  "idle": "Disconnected",
+  "connecting": "Connecting…",
+  "clone": "Cloning screen",
+  "extend": "Extending desktop",
+  "error": "Connection error",
+  "unavailable": "Service unavailable",
+  "connecting-help": "Follow the screen-sharing prompt to continue.",
+  "session-failed": "The session could not be started. Check the connection and try again.",
+  "duet-port-refused": "Duet refused the connection. Open Duet on the connected device and try again.",
+  "ipad-usb-unavailable": "No iPad is available over USB. Connect an unlocked iPad with a data cable and open Duet.",
+  "engine-unavailable": "The Duet service is unavailable. Install or start the Duet engine, then check again.",
+  "action-failed": "The request failed. Check the service and try again.",
+  "clone-action": "Clone screen",
+  "extend-action": "Extend desktop",
+  "cancel-action": "Cancel",
+  "disconnect-action": "Disconnect",
+  "check-action": "Check again",
+  "retry-action": "Try again"
+}

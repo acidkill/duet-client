@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "acidkill.duet",
+  "name": "Duet Client",
+  "version": "0.2.0",
+  "author": "acidkill",
+  "description": "Clone or extend your Omarchy desktop to an iPad running Duet over USB",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Duet Client",
+    "description": "Control your wired iPad display",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

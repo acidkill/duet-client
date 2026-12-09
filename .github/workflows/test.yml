@@ -1,0 +1,78 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Qt and Rust
+    runs-on: ubuntu-latest
+    container: archlinux@sha256:0324bd70c1c4b19f8fbaf4e3e288445ca85fda2b511567e8696e6c395e6c6917
+    steps:
+      - name: Pin Arch package repositories
+        run: echo 'Server = https://archive.archlinux.org/repos/2026/12/08/$repo/os/$arch' > /etc/pacman.d/mirrorlist
+      - name: Install Arch build and test dependencies
+        run: >-
+          pacman -Syu --noconfirm --needed git base-devel cmake dbus systemd xdg-desktop-portal
+          qt6-base qt6-declarative qt6-svg qt6-wayland qt6-multimedia quickshell
+          rust libusbmuxd openssl python jq gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad-libs gst-plugins-ugly gst-plugin-pipewire
+      - name: Check capture and encoder dependencies
+        run: |
+          gst-inspect-1.0 --exists pipewiresrc
+          gst-inspect-1.0 --exists videoconvert
+          gst-inspect-1.0 --exists waylandsink
+          gst-inspect-1.0 --exists x264enc
+          gst-inspect-1.0 --exists h264parse
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Check tracked source hygiene
+        run: |
+          tracked=$(git -c safe.directory="$PWD" ls-files -- \
+            ':(glob)**/AGENTS.md' ':(glob)**/AGENTS.local.md' \
+            .agents/ .claude/ .codex/ .serena/ docs/planning/ docs/research/)
+          if [ -n "$tracked" ]; then
+            printf 'Local files are tracked:\n%s\n' "$tracked" >&2
+            exit 1
+          fi
+      - name: Test Qt app offscreen
+        run: dbus-run-session -- bin/test
+      - name: Check Rust formatting and lint
+        run: |
+          cargo fmt --manifest-path engine/Cargo.toml --check
+          cargo clippy --manifest-path engine/Cargo.toml --locked --all-targets -- -D warnings
+      - name: Test Rust engine
+        run: |
+          cargo test --manifest-path engine/Cargo.toml --locked
+          cargo build --manifest-path engine/Cargo.toml --locked
+          bash engine/tests/session-smoke.sh
+          python3 engine/tests/apple-usb-probe.py
+      - name: Check widget identity and entry point
+        run: |
+          widget=plugins/acidkill.duet
+          jq -e '.schemaVersion == 1 and .id == "acidkill.duet" and
+                 .kinds == ["bar-widget"] and .entryPoints.barWidget == "BarWidget.qml"' "$widget/manifest.json"
+          test -f "$widget/BarWidget.qml"
+      - name: Check out pinned Omarchy
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: basecamp/omarchy
+          ref: 7efcaf1359c8d35720708692a5b4d3c2297a2489
+          path: .ci-omarchy
+          persist-credentials: false
+      - name: Check plugin formatting, lint, and package
+        run: |
+          scratch=$(mktemp -d)
+          trap 'rm -rf "$scratch"' EXIT
+          ln -s "$PWD/.ci-omarchy/shell" "$scratch/qs"
+          for file in "$PWD"/plugins/acidkill.duet/*.qml; do
+            /usr/lib/qt6/bin/qmlformat --indent-width 2 "$file" > "$scratch/formatted.qml"
+            diff -u "$file" "$scratch/formatted.qml"
+          done
+          /usr/lib/qt6/bin/qmllint -I "$scratch" -I /usr/lib/qt6/qml -W 0 "$PWD"/plugins/acidkill.duet/*.qml
+          bin/test-plugin
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD" bin/export-plugin "$scratch/plugin"
+          bash .ci-omarchy/bin/omarchy-plugin-validate "$scratch/plugin"

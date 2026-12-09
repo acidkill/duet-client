@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+mkdir -m 700 "$scratch/runtime"
+mkdir "$scratch/plugin"
+ln -s "$root/plugins/acidkill.duet/"{Session.qml,qmldir} "$scratch/plugin/"
+
+cat > "$scratch/shell.qml" <<'QML'
+import QtQuick
+import Quickshell
+import "plugin" as Duet
+
+ShellRoot {
+  Component.onCompleted: {
+    const session = Duet.Session
+    if (session.enginePath !== "" || session.watcher.running)
+      throw new Error("Unset HOME must not start a relative executable")
+    session.update("idle engine-activatable")
+    if (session.sessionState !== "idle" || session.detail !== "none")
+      throw new Error("Dormant engine must appear ready")
+    session.update("extend none")
+    if (session.sessionState !== "extend")
+      throw new Error("Valid active mode was ignored")
+    session.update('error <img src="https://example.invalid/" />')
+    session.update("extend engine-unavailable")
+    session.update("error none")
+    if (session.sessionState !== "extend" || session.detail !== "none")
+      throw new Error("Unexpected watch content changed the session")
+    session.update("error duet-port-refused")
+    if (session.sessionState !== "error" || session.detail !== "duet-port-refused")
+      throw new Error("The error state lost its reason")
+    session.update("error ipad-usb-unavailable")
+    if (session.sessionState !== "error" || session.detail !== "ipad-usb-unavailable")
+      throw new Error("USB startup failure lost its detail")
+    session.update("idle engine-unavailable")
+    if (session.sessionState !== "unavailable")
+      throw new Error("A missing service appeared as ready")
+    console.log("DUET_SESSION_SMOKE_OK")
+    Qt.callLater(Qt.quit)
+  }
+}
+QML
+
+if ! env -u HOME XDG_RUNTIME_DIR="$scratch/runtime" XDG_CACHE_HOME="$scratch/cache" \
+    QT_QPA_PLATFORM=offscreen timeout 15s dbus-run-session -- quickshell --no-color -p "$scratch/shell.qml" > "$scratch/log" 2>&1; then
+  cat "$scratch/log" >&2
+  exit 1
+fi
+grep -q 'DUET_SESSION_SMOKE_OK' "$scratch/log"

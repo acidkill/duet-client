@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+case "${1:-}" in
+    -h|--help) printf 'Usage: uninstall-engine\n'; exit ;;
+esac
+if (( $# )); then
+    printf 'Usage: uninstall-engine\n' >&2
+    exit 2
+fi
+exec "$(dirname -- "$0")/install-engine" --uninstall

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Duet Linux
+Comment=Control the Duet display session
+Comment[pl]=Steruj sesją wyświetlacza Duet
+Exec=duet-linux
+Icon=duet-linux
+Terminal=false
+Categories=Utility;
+StartupWMClass=duet-linux

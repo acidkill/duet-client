@@ -1,0 +1,43 @@
+--- a/src/portals/Screencopy.hpp
++++ b/src/portals/Screencopy.hpp
+@@ -97,6 +97,7 @@
+             bool                                  iccRenegotiating      = false;
+             std::chrono::steady_clock::time_point iccBufferWaitStarted  = {};
+             bool                                  started               = false;
++            bool                                  receivedMonitorFrame  = false;
+             bool                                  frameTimerPending     = false;
+             uint64_t                              frameTimerGeneration  = 0;
+             frameStatus                           status                = FRAME_NONE;
+--- a/src/portals/Screencopy.cpp
++++ b/src/portals/Screencopy.cpp
+@@ -518,6 +518,16 @@
+             if (!self)
+                 return;
+ 
++            if (selection.type == TYPE_OUTPUT && !sharingData.receivedMonitorFrame) {
++                const auto PSTREAM = g_pPortalManager->m_sPortals.screencopy->m_pPipewire->streamFromSession(this);
++                if (PSTREAM && PSTREAM->currentPWBuffer) {
++                    const auto BUFFER               = PSTREAM->currentPWBuffer;
++                    sharingData.damage[0]           = {0, 0, BUFFER->w, BUFFER->h};
++                    sharingData.damageCount         = 1;
++                    sharingData.receivedMonitorFrame = true;
++                }
++            }
++
+             sharingData.status = FRAME_READY;
+ 
+             sharingData.tvSec         = ((((uint64_t)tv_sec_hi) << 32) + (uint64_t)tv_sec_lo);
+@@ -612,7 +622,12 @@
+                 return;
+             }
+ 
+-            sharingData.frameCallback->sendCopyWithDamage(PSTREAM->currentPWBuffer->wlBuffer->resource());
++            // A discarded startup frame may have already consumed the compositor's
++            // first-frame redraw. Request a full copy until the portal gets a frame.
++            if (selection.type == TYPE_OUTPUT && !sharingData.receivedMonitorFrame)
++                sharingData.frameCallback->sendCopy(PSTREAM->currentPWBuffer->wlBuffer->resource());
++            else
++                sharingData.frameCallback->sendCopyWithDamage(PSTREAM->currentPWBuffer->wlBuffer->resource());
+             sharingData.copyRetries = 0;
+ 
+             Debug::log(TRACE, "[sc] wlr frame copied");

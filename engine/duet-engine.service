@@ -1,0 +1,12 @@
+[Unit]
+Description=Duet Linux session engine
+PartOf=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=io.github.acidkill.DuetLinux1
+ExecStart=%h/.local/bin/duet-engine serve
+Restart=on-failure
+
+[Install]
+WantedBy=graphical-session.target

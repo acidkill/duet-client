@@ -1,0 +1,44 @@
+/build/
+**/target/
+CMakeUserPresets.json
+__pycache__/
+*.py[cod]
+/.ci-omarchy/
+
+# Local instructions and agent workspace state.
+AGENTS.md
+AGENTS.local.md
+/CLAUDE.md
+/.claude/
+/.codex/
+/.agents/
+/.serena/
+/.cache/
+/.env
+/.env.*
+!/.env.example
+
+# Keep internal planning, hardware notes, and handoffs local.
+/docs/planning/
+/docs/research/
+
+# Keep proprietary inputs and identifying device data outside the worktree.
+/captures/
+/artifacts/
+/evidence/
+/private/
+*.apk
+*.apks
+*.xapk
+*.aab
+*.ipa
+*.pcap
+*.pcapng
+*.usbtrace
+*.saz
+*.har
+*.plist
+*.udid
+*.pem
+*.p12
+*.key
